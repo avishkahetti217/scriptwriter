@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Script Writer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a href="#/" class="brand">Script Writer</a>
+  </header>
+
+  <!-- List of all scripts -->
+  <main id="list-view" class="view" hidden>
+    <div class="list-header">
+      <h1>My scripts</h1>
+      <a href="#/new" class="btn primary">+ New script</a>
+    </div>
+    <p id="list-empty" class="empty" hidden>No scripts yet. Click <strong>New script</strong> to start writing.</p>
+    <ul id="script-list" class="script-list"></ul>
+  </main>
+
+  <!-- Script editor -->
+  <main id="editor-view" class="view editor" hidden>
+    <div class="editor-toolbar">
+      <a href="#/" class="btn ghost">← All scripts</a>
+      <input id="title-input" class="title-input" placeholder="Untitled script" aria-label="Script title" />
+      <span id="save-status" class="save-status"></span>
+      <button id="save-btn" class="btn primary" title="Save (Ctrl/⌘ + S)">Save</button>
+      <button id="download-btn" class="btn" title="Download as Word document">Download .docx</button>
+    </div>
+
+    <div class="editor-body">
+      <aside class="characters-panel">
+        <h2>Characters</h2>
+        <ul id="character-list" class="character-list"></ul>
+        <form id="add-character-form" class="add-character">
+          <input id="character-name-input" placeholder="Add a character…" aria-label="New character name" />
+          <button class="btn" type="submit">Add</button>
+        </form>
+        <p class="hint">Click a name to rename it.</p>
+      </aside>
+
+      <section class="script-panel">
+        <div id="lines" class="lines"></div>
+        <p id="lines-empty" class="empty" hidden>Add characters on the left, then pick a speaker below and start writing.</p>
+
+        <div class="composer">
+          <div id="speaker-chips" class="speaker-chips" role="radiogroup" aria-label="Speaker"></div>
+          <div class="composer-row">
+            <textarea id="composer-input" rows="2" placeholder="Write a line…"></textarea>
+            <button id="add-line-btn" class="btn primary">Add</button>
+          </div>
+          <div class="composer-footer">
+            <label><input type="checkbox" id="auto-switch" checked /> Switch speaker after each line</label>
+            <span class="hint"><kbd>Enter</kbd> add · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Tab</kbd> next speaker · <kbd>Alt</kbd>+<kbd>1–9</kbd> pick speaker</span>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
