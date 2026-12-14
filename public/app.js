@@ -54,13 +54,15 @@ function formatDate(iso) {
 const state = {
   script: null, // { id, title, characters: [], lines: [] }
   dirty: false,
+  version: 0, // bumps on every edit, so a save knows if more edits arrived meanwhile
   speaker: null, // character id, or NARRATION
 };
 
-function setDirty(dirty) {
+function setDirty(dirty, statusText) {
   state.dirty = dirty;
+  if (dirty) state.version++;
   const status = $('#save-status');
-  status.textContent = dirty ? 'Unsaved changes' : state.script?.id ? 'Saved' : '';
+  status.textContent = dirty ? 'Unsaved changes' : statusText ?? (state.script?.id ? 'Saved' : '');
   status.classList.toggle('dirty', dirty);
 }
 
@@ -81,6 +83,7 @@ window.addEventListener('hashchange', () => {
     ignoreNextHashChange = false;
     return;
   }
+  // Changes made since the last save (or autosave) would be lost.
   if (state.dirty && !confirm('You have unsaved changes. Leave without saving?')) {
     ignoreNextHashChange = true;
     location.hash = currentHash;
@@ -93,7 +96,8 @@ function route() {
   currentHash = location.hash || '#/';
   state.dirty = false;
   const match = currentHash.match(/^#\/script\/([\w-]+)$/);
-  if (currentHash === '#/new') openEditor(null);
+  if (currentHash === '#/new' || currentHash === '#/new/script') openEditor(null, 'script');
+  else if (currentHash === '#/new/novel') openEditor(null, 'novel');
   else if (match) openEditor(match[1]);
   else showList();
 }
@@ -121,19 +125,20 @@ async function showList() {
     const cast = s.characterNames.length ? s.characterNames.join(', ') : 'No characters';
     list.append(
       el('li', { class: 'script-card' },
+        el('span', { class: `badge ${s.type}` }, typeLabel(s.type)),
         el('a', { class: 'open', href: `#/script/${s.id}` },
-          el('div', { class: 'title' }, s.title || 'Untitled script'),
+          el('div', { class: 'title' }, s.title || `Untitled ${s.type}`),
           el('div', { class: 'meta' },
             `${s.lineCount} line${s.lineCount === 1 ? '' : 's'} · ${cast} · Edited ${formatDate(s.updatedAt)}`)
         ),
         el('a', { class: 'btn', href: `/api/scripts/${s.id}/docx`, title: 'Download .docx' }, '⬇ .docx'),
         el('button', {
           class: 'btn danger',
-          title: 'Delete script',
+          title: `Delete ${s.type}`,
           onclick: async () => {
             if (!confirm(`Delete "${s.title}"? This cannot be undone.`)) return;
             await api('DELETE', `/api/scripts/${s.id}`);
-            toast('Script deleted');
+            toast(`${typeLabel(s.type)} deleted`);
             showList();
           },
         }, 'Delete')
@@ -144,31 +149,47 @@ async function showList() {
 
 // ---------- editor ----------
 
-async function openEditor(id) {
+const isNovel = () => state.script?.type === 'novel';
+const typeLabel = (type) => (type === 'novel' ? 'Novel' : 'Script');
+const narrationLabel = () => (isNovel() ? 'Story' : 'Narration');
+
+async function openEditor(id, newType = 'script') {
   if (id) {
     try {
       state.script = await api('GET', `/api/scripts/${id}`);
+      state.script.type = state.script.type === 'novel' ? 'novel' : 'script';
     } catch (err) {
       toast(err.message);
       location.hash = '#/';
       return;
     }
   } else {
-    state.script = { id: null, title: '', characters: [], lines: [] };
+    state.script = { id: null, type: newType, title: '', characters: [], lines: [] };
   }
   showView('editor-view');
-  $('#title-input').value = state.script.title === 'Untitled script' && !id ? '' : state.script.title;
-  document.title = `${state.script.title || 'New script'} – Script Writer`;
+  const novel = isNovel();
+  $('#editor-view').classList.toggle('novel', novel);
+  const badge = $('#doc-type-badge');
+  badge.textContent = typeLabel(state.script.type);
+  badge.className = `badge ${state.script.type}`;
+  $('#title-input').placeholder = novel ? 'Untitled novel' : 'Untitled script';
+  $('#title-input').value = state.script.title;
+  $('#lines-empty').textContent = novel
+    ? 'Write the story below. Pick "Story" for prose and context, or pick a character to write their dialogue.'
+    : 'Add characters on the left, then pick a speaker below and start writing.';
+  document.title = `${state.script.title || `New ${typeLabel(state.script.type).toLowerCase()}`} – Script Writer`;
 
-  // Continue with whoever should speak next.
-  state.speaker = pickNextSpeaker() ?? state.script.characters[0]?.id ?? null;
+  // Continue with whoever should speak next; a novel starts with story text.
+  const fallback = novel ? NARRATION : state.script.characters[0]?.id ?? null;
+  const lastLine = state.script.lines[state.script.lines.length - 1];
+  state.speaker = !lastLine || (novel && lastLine.type === 'narration') ? fallback : pickNextSpeaker() ?? fallback;
 
   setDirty(false);
   renderCharacters();
   renderLines();
   renderChips();
 
-  if (!state.script.characters.length) $('#character-name-input').focus();
+  if (!state.script.characters.length && !novel) $('#character-name-input').focus();
   else $('#composer-input').focus();
 }
 
@@ -188,7 +209,7 @@ function addCharacter(name) {
   const color = PALETTE[state.script.characters.length % PALETTE.length];
   const character = { id: uid(), name, color };
   state.script.characters.push(character);
-  if (!state.speaker || state.speaker === NARRATION) state.speaker = character.id;
+  if (!state.speaker || (state.speaker === NARRATION && !isNovel())) state.speaker = character.id;
   setDirty(true);
   renderCharacters();
   renderChips();
@@ -263,12 +284,24 @@ $('#add-character-form').addEventListener('submit', (e) => {
 // ----- speaker chips -----
 
 function speakerOptions() {
-  return [...state.script.characters.map((c) => c.id), NARRATION];
+  const ids = state.script.characters.map((c) => c.id);
+  return isNovel() ? [NARRATION, ...ids] : [...ids, NARRATION];
 }
 
 function renderChips() {
   const wrap = $('#speaker-chips');
   wrap.replaceChildren();
+  const narrActive = state.speaker === NARRATION;
+  const narrChip = el('button', {
+    class: `chip${narrActive ? ' active' : ''}`,
+    role: 'radio',
+    'aria-checked': narrActive,
+    style: narrActive ? { background: '#555', borderColor: '#555' } : {},
+    title: isNovel() ? 'Story text: description, action, background' : 'Scene direction / narration (no speaker)',
+    onclick: () => selectSpeaker(NARRATION),
+  }, narrationLabel());
+  if (isNovel()) wrap.append(narrChip);
+
   state.script.characters.forEach((c, i) => {
     const active = state.speaker === c.id;
     wrap.append(
@@ -285,25 +318,21 @@ function renderChips() {
       )
     );
   });
-  const narrActive = state.speaker === NARRATION;
-  wrap.append(
-    el('button', {
-      class: `chip${narrActive ? ' active' : ''}`,
-      role: 'radio',
-      'aria-checked': narrActive,
-      style: narrActive ? { background: '#555', borderColor: '#555' } : {},
-      title: 'Scene direction / narration (no speaker)',
-      onclick: () => selectSpeaker(NARRATION),
-    }, 'Narration')
-  );
+  if (!isNovel()) wrap.append(narrChip);
 
   const input = $('#composer-input');
   const speaker = characterById(state.speaker);
   input.placeholder = speaker
     ? `${speaker.name} says…`
     : state.speaker === NARRATION
-      ? 'Describe the scene or action…'
+      ? isNovel()
+        ? 'Write the story: what happens, the setting, what characters think and feel…'
+        : 'Describe the scene or action…'
       : 'Add a character first, or write narration…';
+
+  // Novels: show the optional dialogue tag field while a character is selected.
+  $('#tag-row').hidden = !(isNovel() && speaker);
+  if (speaker) $('#tag-input').placeholder = `said ${speaker.name}`;
 }
 
 function selectSpeaker(id) {
@@ -342,8 +371,10 @@ function addLine() {
     type: isNarration ? 'narration' : 'dialogue',
     characterId: isNarration ? null : state.speaker,
     text,
+    tag: isNovel() && !isNarration ? $('#tag-input').value.trim() : '',
   });
   input.value = '';
+  $('#tag-input').value = '';
   if (!isNarration && $('#auto-switch').checked) {
     state.speaker = pickNextSpeaker() ?? state.speaker;
   }
@@ -357,6 +388,13 @@ function addLine() {
 }
 
 $('#add-line-btn').addEventListener('click', addLine);
+
+$('#tag-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    addLine();
+  }
+});
 
 $('#composer-input').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -420,15 +458,35 @@ function renderLines() {
       style: { color: isNarration ? '#777' : character?.color },
       title: 'Change speaker',
       onclick: (e) => openSpeakerMenu(e.currentTarget, line),
-    }, isNarration ? 'Narration' : character?.name ?? 'Unknown');
+    }, isNarration ? narrationLabel() : character?.name ?? 'Unknown');
+
+    // In a novel, dialogue reads as a quote followed by its tag ("said Alice").
+    let body = text;
+    if (isNovel() && !isNarration) {
+      text.classList.add('quote');
+      body = el('div', { class: 'dialogue-body' },
+        text,
+        el('input', {
+          class: 'tag',
+          value: line.tag || '',
+          placeholder: `said ${character?.name ?? 'someone'}`,
+          'aria-label': 'Dialogue tag',
+          oninput: (e) => {
+            line.tag = e.target.value;
+            setDirty(true);
+          },
+          onkeydown: (e) => e.key === 'Enter' && e.target.blur(),
+        })
+      );
+    }
 
     container.append(
       el('div', {
-        class: `line${isNarration ? ' narration' : ''}`,
+        class: `line ${isNarration ? 'narration' : 'dialogue'}`,
         style: isNarration ? {} : { borderLeftColor: character?.color },
       },
         speakerBtn,
-        text,
+        body,
         el('div', { class: 'actions' },
           el('button', { title: 'Move up', disabled: index === 0, onclick: () => moveLine(index, -1) }, '↑'),
           el('button', { title: 'Move down', disabled: index === state.script.lines.length - 1, onclick: () => moveLine(index, 1) }, '↓'),
@@ -478,7 +536,7 @@ function openSpeakerMenu(anchor, line) {
     state.script.characters.map((c) =>
       el('button', { onclick: () => choose(c.id) }, el('span', { class: 'dot', style: { background: c.color } }), c.name)
     ),
-    el('button', { onclick: () => choose(null) }, el('span', { class: 'dot', style: { background: '#999' } }), 'Narration')
+    el('button', { onclick: () => choose(null) }, el('span', { class: 'dot', style: { background: '#999' } }), narrationLabel())
   );
   const rect = anchor.getBoundingClientRect();
   menu.style.top = `${rect.bottom + window.scrollY + 4}px`;
@@ -494,10 +552,25 @@ $('#title-input').addEventListener('input', (e) => {
   setDirty(true);
 });
 
-async function save() {
+let saving = null; // the in-flight save, so saves never overlap
+
+async function save({ auto = false } = {}) {
+  if (saving) await saving;
+  saving = doSave(auto);
+  try {
+    return await saving;
+  } finally {
+    saving = null;
+  }
+}
+
+async function doSave(auto) {
   const script = state.script;
+  if (!script) return false;
+  const versionAtStart = state.version;
   const payload = {
-    title: script.title.trim() || 'Untitled script',
+    type: script.type,
+    title: script.title.trim() || `Untitled ${script.type}`,
     characters: script.characters,
     lines: script.lines.filter((l) => l.text.trim()),
   };
@@ -507,27 +580,43 @@ async function save() {
     const saved = script.id
       ? await api('PUT', `/api/scripts/${script.id}`, payload)
       : await api('POST', '/api/scripts', payload);
-    const isNew = !script.id;
-    state.script = saved;
-    $('#title-input').value = saved.title;
-    document.title = `${saved.title} – Script Writer`;
-    if (isNew) {
+    // The user may have left this document while the request was running.
+    if (state.script !== script) return true;
+    if (!script.id) {
+      script.id = saved.id;
       currentHash = `#/script/${saved.id}`;
       history.replaceState(null, '', currentHash);
     }
-    setDirty(false);
-    renderLines();
-    toast('Script saved');
+    script.updatedAt = saved.updatedAt;
+    document.title = `${saved.title} – Script Writer`;
+    // Leave the page as it is (no re-render) so autosave never interrupts typing.
+    if (state.version === versionAtStart) {
+      const time = new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+      setDirty(false, auto ? `Auto-saved ${time}` : `Saved ${time}`);
+    }
+    if (!auto) toast(`${typeLabel(script.type)} saved`);
     return true;
   } catch (err) {
-    toast(`Save failed: ${err.message}`);
+    toast(`${auto ? 'Auto-save' : 'Save'} failed: ${err.message}`);
     return false;
   } finally {
     btn.disabled = false;
   }
 }
 
-$('#save-btn').addEventListener('click', save);
+$('#save-btn').addEventListener('click', () => save());
+
+// ----- autosave every 3 minutes -----
+
+const AUTOSAVE_MS = 3 * 60 * 1000;
+
+setInterval(() => {
+  const s = state.script;
+  if ($('#editor-view').hidden || !state.dirty || !s) return;
+  // Don't create a file for a brand-new document that has nothing in it yet.
+  if (!s.id && !s.title.trim() && !s.characters.length && !s.lines.length) return;
+  save({ auto: true });
+}, AUTOSAVE_MS);
 
 $('#download-btn').addEventListener('click', async () => {
   if ((state.dirty || !state.script.id) && !(await save())) return;

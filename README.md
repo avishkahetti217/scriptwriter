@@ -25,6 +25,18 @@ Then open http://localhost:3000. Use `PORT=4000 npm start` to pick a different p
 
 The home page lists every script, with buttons to download or delete each one.
 
+## Novels
+
+Click **+ New novel** to write prose instead of a script. Characters work the same way, and the composer has a **Story** option, selected by default, for narration, setting and background.
+
+- Story text appears as book paragraphs. A blank line inside a story block starts a new paragraph.
+- Dialogue appears in quotes, with an optional **dialogue tag**, e.g. *she whispered, looking away*. If you leave the tag empty, the export uses *said &lt;name&gt;*.
+- The .docx export is laid out as a manuscript: serif font, indented and justified paragraphs, with dialogue written as `“It's coming tonight,” said Mara.`
+
+## Autosave
+
+Every 3 minutes, any unsaved changes are saved automatically. The toolbar shows "Auto-saved 14:03" when this happens. You can still save at any time with **Save** or Ctrl/⌘+S.
+
 ## Storage
 
 Each script is a JSON file in `data/`. Back up that folder to keep your scripts.

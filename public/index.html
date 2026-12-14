@@ -14,17 +14,21 @@
   <!-- List of all scripts -->
   <main id="list-view" class="view" hidden>
     <div class="list-header">
-      <h1>My scripts</h1>
-      <a href="#/new" class="btn primary">+ New script</a>
+      <h1>My writing</h1>
+      <div class="new-buttons">
+        <a href="#/new/script" class="btn primary">+ New script</a>
+        <a href="#/new/novel" class="btn primary">+ New novel</a>
+      </div>
     </div>
-    <p id="list-empty" class="empty" hidden>No scripts yet. Click <strong>New script</strong> to start writing.</p>
+    <p id="list-empty" class="empty" hidden>Nothing here yet. Start a <strong>New script</strong> or a <strong>New novel</strong>.</p>
     <ul id="script-list" class="script-list"></ul>
   </main>
 
   <!-- Script editor -->
   <main id="editor-view" class="view editor" hidden>
     <div class="editor-toolbar">
-      <a href="#/" class="btn ghost">← All scripts</a>
+      <a href="#/" class="btn ghost">← All writing</a>
+      <span id="doc-type-badge" class="badge"></span>
       <input id="title-input" class="title-input" placeholder="Untitled script" aria-label="Script title" />
       <span id="save-status" class="save-status"></span>
       <button id="save-btn" class="btn primary" title="Save (Ctrl/⌘ + S)">Save</button>
@@ -51,6 +55,11 @@
           <div class="composer-row">
             <textarea id="composer-input" rows="2" placeholder="Write a line…"></textarea>
             <button id="add-line-btn" class="btn primary">Add</button>
+          </div>
+          <div id="tag-row" class="tag-row" hidden>
+            <label for="tag-input">Dialogue tag</label>
+            <input id="tag-input" placeholder="said Alice" />
+            <span class="hint">Optional, e.g. "she whispered, looking away". If you leave it empty, "said &lt;name&gt;" is used.</span>
           </div>
           <div class="composer-footer">
             <label><input type="checkbox" id="auto-switch" checked /> Switch speaker after each line</label>
